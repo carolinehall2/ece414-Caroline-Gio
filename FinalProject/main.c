@@ -1,7 +1,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
-
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
 #include "hardware/i2c.h"
@@ -9,12 +8,10 @@
 #include "hardware/clocks.h"
 #include "hardware/pio_instructions.h"
 #include "hardware/adc.h"
-
 #include "audio_i2s.pio.h"
 #include "audio_fsm.h"
 #include "knob_fsm.h"
 #include "system_state.h"
-#include "ts_lcd.h"
 #include "display_fsm.h"
 #include "TFTMaster.h"
 
@@ -35,12 +32,8 @@ static bool wm_write(uint8_t reg, uint16_t val) {
     };
 
     return i2c_write_timeout_us(
-        i2c0,
-        WM8960_ADDR,
-        data,
-        2,
-        false,
-        100000
+        i2c0, WM8960_ADDR,
+        data, 2, false, 100000
     ) == 2;
 }
 
@@ -93,8 +86,7 @@ static bool wm_init(void) {
 
 static void setup_i2s(PIO pio, uint sm) {
     uint offset = pio_add_program(
-        pio,
-        &audio_i2s_program
+        pio, &audio_i2s_program
     );
 
     pio_sm_config c =
@@ -118,18 +110,13 @@ static void setup_i2s(PIO pio, uint sm) {
     pio_sm_init(pio, sm, offset, &c);
 
     pio_sm_set_consecutive_pindirs(
-        pio,
-        sm,
-        BCLK_PIN,
-        3,
-        true
+        pio, sm, BCLK_PIN, 3, true
     );
 
     pio_sm_set_pins(pio, sm, 0);
 
     pio_sm_exec(
-        pio,
-        sm,
+        pio, sm,
         pio_encode_jmp(
             offset + audio_i2s_offset_entry_point
         )
@@ -142,66 +129,6 @@ static void setup_audio_input(void) {
     adc_select_input(AUDIO_ADC_CHANNEL);
 }
 
-static void toggle_effect(uint8_t effect) {
-    switch (effect) {
-        case 0:
-            g_state.bass_boost = !g_state.bass_boost;
-            break;
-
-        case 1:
-            g_state.bitcrusher = !g_state.bitcrusher;
-            break;
-
-        case 2:
-            g_state.vocal_iso = !g_state.vocal_iso;
-            break;
-
-        case 3:
-            g_state.mute = !g_state.mute;
-            break;
-
-        default:
-            return;
-    }
-
-    g_state.fx_dirty = true;
-}
-
-static void update_effect_indicators(void) {
-    static bool previous[4] = {
-        false, false, false, false
-    };
-
-    bool current[4] = {
-        g_state.bass_boost,
-        g_state.bitcrusher,
-        g_state.vocal_iso,
-        g_state.mute
-    };
-
-    const int positions[4] = {
-        15, 90, 165, 240
-    };
-
-    for (int i = 0; i < 4; i++) {
-        if (current[i] != previous[i]) {
-            uint16_t color = current[i]
-                ? ILI9340_WHITE
-                : ILI9340_BLACK;
-
-            tft_drawRect(
-                positions[i] + 2,
-                182,
-                61,
-                36,
-                color
-            );
-
-            previous[i] = current[i];
-        }
-    }
-}
-
 static void display_core(void) {
     display_fsm_init();
 
@@ -212,9 +139,7 @@ static void display_core(void) {
 
         if ((uint32_t)(now - last_display) >= 33333u) {
             last_display = now;
-
             display_fsm_tick();
-            update_effect_indicators();
         }
 
         sleep_ms(1);
@@ -227,15 +152,13 @@ int main(void) {
     setup_audio_input();
     system_state_init();
     knob_fsm_init();
-    ts_lcd_init();
 
+    // Start the LCD separately so an audio-codec error cannot block it.
     multicore_launch_core1(display_core);
 
     i2c_init(i2c0, 100000);
-
     gpio_set_function(SDA_PIN, GPIO_FUNC_I2C);
     gpio_set_function(SCL_PIN, GPIO_FUNC_I2C);
-
     gpio_pull_up(SDA_PIN);
     gpio_pull_up(SCL_PIN);
 
@@ -244,67 +167,18 @@ int main(void) {
         sleep_ms(2000);
     }
 
-    printf("WM8960 initialized successfully.\n");
-
     audio_fsm_init();
 
     PIO pio = pio1;
     uint sm = pio_claim_unused_sm(pio, true);
-
     setup_i2s(pio, sm);
 
     pio_sm_put_blocking(pio, sm, 0);
     pio_sm_put_blocking(pio, sm, 0);
-
     pio_sm_set_enabled(pio, sm, true);
-
-    uint32_t last_touch = time_us_32();
-    uint32_t last_press = 0;
-
-    uint16_t touch_x = 0;
-    uint16_t touch_y = 0;
 
     while (true) {
         audio_fsm_tick(pio, sm);
-
         knob_fsm_tick();
-
-        uint32_t now = time_us_32();
-
-        if ((uint32_t)(now - last_touch) >= 50000u) {
-            last_touch = now;
-
-            bool pressed =
-                get_ts_lcd(&touch_x, &touch_y);
-
-            knob_fsm_restart_scan();
-
-            if (pressed &&
-                (uint32_t)(now - last_press) >= 300000u) {
-
-                uint16_t screen_x = touch_y;
-                int32_t screen_y =
-                    240 - (int32_t)touch_x;
-
-                if (screen_y >= 170 && screen_y <= 230) {
-                    if (screen_x >= 15 && screen_x <= 80) {
-                        toggle_effect(0);
-                        last_press = now;
-                    }
-                    else if (screen_x >= 90 && screen_x <= 155) {
-                        toggle_effect(1);
-                        last_press = now;
-                    }
-                    else if (screen_x >= 165 && screen_x <= 230) {
-                        toggle_effect(2);
-                        last_press = now;
-                    }
-                    else if (screen_x >= 240 && screen_x <= 305) {
-                        toggle_effect(3);
-                        last_press = now;
-                    }
-                }
-            }
-        }
     }
 }
