@@ -17,7 +17,6 @@ target_sources(dj_board PRIVATE
     knob_fsm.c
     system_state.c
     display_fsm.c
-    ts_lcd.c
     TFTMaster.c
     glcdfont.c
     audio_fsm.c
