@@ -26,15 +26,9 @@
 #define AUDIO_ADC_CHANNEL 0
 
 static bool wm_write(uint8_t reg, uint16_t val) {
-    uint8_t data[2] = {
-        (uint8_t)((reg << 1) | ((val >> 8) & 1)),
-        (uint8_t)(val & 0xFF)
+    uint8_t data[2] = {(uint8_t)((reg << 1) | ((val >> 8) & 1)),(uint8_t)(val & 0xFF)
     };
-
-    return i2c_write_timeout_us(
-        i2c0, WM8960_ADDR,
-        data, 2, false, 100000
-    ) == 2;
+    return i2c_write_timeout_us(i2c0, WM8960_ADDR,data, 2, false, 100000) == 2;
 }
 
 #define W(reg, val) \
@@ -43,83 +37,53 @@ static bool wm_write(uint8_t reg, uint16_t val) {
 static bool wm_init(void) {
     W(15, 0x000);
     sleep_ms(20);
-
     W(25, 0x1C0);
     sleep_ms(100);
     W(25, 0x0C0);
-
     W(52, 0x038);
     W(53, 0x031);
     W(54, 0x026);
     W(55, 0x0E8);
-
     W(26, 0x001);
     sleep_ms(15);
-
     W(4, 0x005);
     W(7, 0x002);
     W(8, 0x1C0);
-
     W(5, 0x000);
     W(10, 0x0FF);
     W(11, 0x1FF);
-
     W(34, 0x100);
     W(37, 0x100);
     W(47, 0x018);
-
     W(40, 0x070);
     W(41, 0x170);
-
     W(2, 0x079);
     W(3, 0x179);
-
     W(26, 0x1F9);
     sleep_ms(100);
-
     W(49, 0x0F7);
-
     return true;
 }
 
 #undef W
 
 static void setup_i2s(PIO pio, uint sm) {
-    uint offset = pio_add_program(
-        pio, &audio_i2s_program
-    );
-
-    pio_sm_config c =
-        audio_i2s_program_get_default_config(offset);
-
+    uint offset = pio_add_program(pio, &audio_i2s_program);
+    pio_sm_config c = audio_i2s_program_get_default_config(offset);
     pio_gpio_init(pio, BCLK_PIN);
     pio_gpio_init(pio, LRCLK_PIN);
     pio_gpio_init(pio, DATA_PIN);
-
     sm_config_set_sideset_pins(&c, BCLK_PIN);
     sm_config_set_out_pins(&c, DATA_PIN, 1);
     sm_config_set_out_shift(&c, false, true, 32);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
 
-    float divider =
-        (float)clock_get_hz(clk_sys) /
-        (SAMPLE_RATE * 64.0f);
-
+    float divider =(float)clock_get_hz(clk_sys) /(SAMPLE_RATE * 64.0f);
     sm_config_set_clkdiv(&c, divider);
-
     pio_sm_init(pio, sm, offset, &c);
-
-    pio_sm_set_consecutive_pindirs(
-        pio, sm, BCLK_PIN, 3, true
-    );
-
+    pio_sm_set_consecutive_pindirs(pio, sm, BCLK_PIN, 3, true);
     pio_sm_set_pins(pio, sm, 0);
-
-    pio_sm_exec(
-        pio, sm,
-        pio_encode_jmp(
-            offset + audio_i2s_offset_entry_point
-        )
+    pio_sm_exec(pio, sm,pio_encode_jmp(offset + audio_i2s_offset_entry_point)
     );
 }
 
@@ -131,31 +95,23 @@ static void setup_audio_input(void) {
 
 static void display_core(void) {
     display_fsm_init();
-
     uint32_t last_display = time_us_32();
-
     while (true) {
         uint32_t now = time_us_32();
-
         if ((uint32_t)(now - last_display) >= 33333u) {
             last_display = now;
             display_fsm_tick();
         }
-
         sleep_ms(1);
     }
 }
 
 int main(void) {
     stdio_init_all();
-
     setup_audio_input();
     system_state_init();
     knob_fsm_init();
-
-    // Start the LCD separately so an audio-codec error cannot block it.
     multicore_launch_core1(display_core);
-
     i2c_init(i2c0, 100000);
     gpio_set_function(SDA_PIN, GPIO_FUNC_I2C);
     gpio_set_function(SCL_PIN, GPIO_FUNC_I2C);
@@ -166,17 +122,15 @@ int main(void) {
         printf("WM8960 initialization failed. Retrying...\n");
         sleep_ms(2000);
     }
-
+    
     audio_fsm_init();
-
     PIO pio = pio1;
     uint sm = pio_claim_unused_sm(pio, true);
     setup_i2s(pio, sm);
-
     pio_sm_put_blocking(pio, sm, 0);
     pio_sm_put_blocking(pio, sm, 0);
     pio_sm_set_enabled(pio, sm, true);
-
+    
     while (true) {
         audio_fsm_tick(pio, sm);
         knob_fsm_tick();
