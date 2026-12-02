@@ -21,18 +21,21 @@ void audio_fsm_init(void){
   adc_select_input(AUDIO_ADC_CHANNEL);
   sleep_ms(100);
   uint32_t bias_sum = 0;
+  //measure ADC voltage 256 times
   for(int i =0; i<256; i++){
     bias_sum += adc_read();
     sleep_us(20);
   }
-  dc_bias = (int32_t)(bias_sum / 256u) * 1024;
-  bass_low = 0;
-  upper_low = 0;
-  mid_smooth = 2048 * 256;
+  
+  dc_bias = (int32_t)(bias_sum / 256u) * 1024; //calculate DC bias
+  bass_low = 0; //bass filter
+  upper_low = 0; //low-pass filter 2
+  mid_smooth = 2048 * 256; //start at midpoint of bias
   treble_smooth = 2048 * 256;
-  audio_state = g_state.mute ? muted : playing;
+  audio_state = g_state.mute ? muted : playing; //start in muted if mute flag is on
 }
 
+//process audio sample
 void audio_fsm_tick(PIO pio, uint sm) {
     switch (audio_state) {
         case playing:
@@ -47,18 +50,25 @@ void audio_fsm_tick(PIO pio, uint sm) {
             }
             break;
     }
-  uint16_t raw = adc_read();
-  dc_bias += ((int32_t)raw*1024 - dc_bias) /1024;
-  int32_t centered = (int32_t)raw - (dc_bias/1024);
-  bass_low += ((centered * 256) - bass_low) / 22;
-  int32_t low = bass_low / 256;
-  upper_low += ((centered * 256) - upper_low) / 4;
+  uint16_t raw = adc_read(); //read sample
+  
+  dc_bias += ((int32_t)raw*1024 - dc_bias) /1024; //update DC bias
+  
+  int32_t centered = (int32_t)raw - (dc_bias/1024); //subtract DC bias
+  
+  bass_low += ((centered * 256) - bass_low) / 22; //low pass filter
+  int32_t low = bass_low / 256; 
+  
+  upper_low += ((centered * 256) - upper_low) / 4; //lowpass filter 2
   int32_t upper = upper_low / 256;
-  int32_t mid_band = upper - low;
-  int32_t treble_band = centered - upper;
+  
+  int32_t mid_band = upper - low; //mid
+  int32_t treble_band = centered - upper; //treble
+  
   mid_smooth += (((int32_t)mid_val * 256) - mid_smooth) / 64;
   treble_smooth += (((int32_t)treble_val * 256) - treble_smooth) / 64;
 
+  //Subtract 2048 so middle of potentiometer is nuetral
   int32_t mid_adjust = (mid_smooth / 256) - 2048;
   int32_t treble_adjust = (treble_smooth / 256) - 2048;
   int32_t bass_adjust = (int32_t)bass_val - 2048;
