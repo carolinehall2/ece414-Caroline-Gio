@@ -105,7 +105,6 @@ int main(void) {
     // Initialize components
     stdio_init_all();
     setup_audio_input();
-    system_state_init();
     knob_fsm_init();
     // Run display on second core
     multicore_launch_core1(display_core);
