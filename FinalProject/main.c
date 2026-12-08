@@ -11,7 +11,6 @@
 #include "audio_i2s.pio.h"
 #include "audio_fsm.h"
 #include "knob_fsm.h"
-#include "system_state.h"
 #include "display_fsm.h"
 #include "TFTMaster.h"
 
