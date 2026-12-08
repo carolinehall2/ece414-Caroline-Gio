@@ -73,16 +73,12 @@ static void setup_i2s(PIO pio, uint sm) {
     sm_config_set_out_pins(&c, DATA_PIN, 1);
     sm_config_set_out_shift(&c, false, true, 32);
     sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
-    float divider = (float)clock_get_hz(clk_sys) /
-                    (SAMPLE_RATE * 64.0f);
+    float divider = (float)clock_get_hz(clk_sys) /(SAMPLE_RATE * 64.0f);
     sm_config_set_clkdiv(&c, divider);
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_consecutive_pindirs(pio, sm, BCLK_PIN, 3, true);
     pio_sm_set_pins(pio, sm, 0);
-    pio_sm_exec(
-        pio, sm,
-        pio_encode_jmp(offset + audio_i2s_offset_entry_point)
-    );
+    pio_sm_exec(pio, sm,pio_encode_jmp(offset + audio_i2s_offset_entry_point));
 }
 
 // Initialize ADC 
@@ -102,7 +98,6 @@ static void display_core(void) {
             last_display = now;
             display_fsm_tick();
         }
-
         sleep_ms(1);
     }
 }
